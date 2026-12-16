@@ -58,7 +58,11 @@ class Mutex {
 
 let S = null; // phiên làm việc hiện tại
 
-$("dish").innerHTML = TEN.map((t) => `<option>${t}</option>`).join("");
+// Thực đơn (popup đặt món): mỗi món có bộ chọn số lượng 0–20
+$("mb").innerHTML = TEN.map(
+  (t, k) =>
+    `<tr><td>${t}</td><td><div class="qty"><button type="button" class="ghost" data-k="${k}" data-d="-1" aria-label="Giảm" disabled>−</button><input type="number" min="0" max="20" value="0" data-k="${k}" aria-label="Số lượng ${t}"><button type="button" class="ghost" data-k="${k}" data-d="1" aria-label="Tăng">+</button></div></td></tr>`,
+).join("");
 
 // Mở cửa: tạo các đầu bếp, họ đứng chờ cho đến khi có món được đặt
 function moCua() {
@@ -79,6 +83,7 @@ function moCua() {
     t1: null,
     sel: null,
     tab: "a",
+    all: false,
   });
   let cards = "",
     opts = '<option value="0">Hàng đợi chung (đầu bếp rảnh sẽ lấy)</option>';
@@ -90,9 +95,10 @@ function moCua() {
     opts += `<option value="${i}">${s.name[i]}</option>`;
     cards += `<div class="chef" data-i="${i}"><input class="nmi" data-i="${i}" value="${s.name[i]}" maxlength="20" aria-label="Tên đầu bếp ${i}"><p id="s${i}">Đang chờ khách đặt món...</p><div class="bar"><i id="b${i}"></i></div><small id="c${i}">0 món · 0.00 giây</small><div class="chips pend" id="q${i}"></div></div>`;
   }
-  $("who").innerHTML = opts;
+  document.querySelectorAll(".who").forEach((x) => (x.innerHTML = opts));
   $("chefs").innerHTML = cards;
   $("tb").innerHTML = "";
+  nk();
   PANELS.forEach((p) => ($(p).hidden = false));
   $("n").disabled = true;
   $("go").disabled = true;
@@ -115,7 +121,7 @@ function datNgauNhien() {
   $("rn").value = k;
   let a = [];
   while (a.length < k) a = a.concat([...TEN].sort(() => Math.random() - 0.5));
-  a.slice(0, k).forEach((t) => datMon(t, "0"));
+  a.slice(0, k).forEach((t) => datMon(t, $("wr").value));
 }
 
 // Mỗi đầu bếp: nấu món của riêng mình trước, rồi đến hàng đợi chung; hết thì chờ
@@ -150,6 +156,7 @@ async function dauBep(s, id) {
     const tr = document.createElement("tr");
     tr.innerHTML = `<td>${no}</td><td>${m.ten}</td><td>${tag(id)}</td><td>${fmt(bd)}</td><td>…</td><td>…</td>`;
     $("tb").appendChild(tr);
+    nk();
 
     await sleep(m.s * 1000); // chờ thời gian nấu
     if (s !== S) return;
@@ -183,6 +190,20 @@ function ve() {
   Object.keys(S.cq).forEach((i) => ($("q" + i).innerHTML = chips(S.cq[i])));
 }
 
+// Nhật ký: mặc định chỉ hiện 20 món đầu, có nút mở rộng / thu nhỏ
+function nk() {
+  const n = $("tb").children.length,
+    dai = n > 20;
+  $("tb").classList.toggle("all", S.all);
+  $("lm").hidden = !dai || S.all;
+  $("lmt").textContent = `… còn ${n - 20} món nữa`;
+  $("lf").hidden = !dai;
+  $("li").textContent = S.all
+    ? `Đang hiển thị toàn bộ ${n} món`
+    : `Đang hiển thị 20/${n} món`;
+    $("lb").textContent = S.all ? "Thu nhỏ" : `Mở rộng (${n} món)`;
+}
+
 // Thống kê cả bếp
 function tk() {
   const s = S,
@@ -198,10 +219,7 @@ function tk() {
     )
     .join("");
   $("sum").innerHTML = so
-    ? `Tổng số món đã nấu: <b>${so}</b><br>Tổng thời gian nấu cộng dồn: <b>${seq.toFixed(2)} giây</b><br>Thời gian thực tế (từ món đầu đến món vừa xong): <b>${real.toFixed(2)} giây</b>` +
-      (real > 0
-        ? `<br>Nhanh hơn 1 đầu bếp khoảng: <b>${(seq / real).toFixed(2)} lần</b>`
-        : "") +
+    ? `Tổng số món đã nấu: <b>${so}</b><br>Tổng thời gian nấu cộng dồn: <b>${seq.toFixed(2)} giây</b><br>Thời gian thực tế: <b>${real.toFixed(2)} giây</b>` +
       `<br>Đầu bếp bận nhất: <b>${ids
         .filter((i) => +s.st[i].tg.toFixed(2) === top)
         .map((i) => tag(i))
@@ -267,19 +285,28 @@ function lamLai() {
   if (s) s.wait.splice(0).forEach((r) => r());
   PANELS.forEach((p) => ($(p).hidden = true));
   $("p6").hidden = true;
+  $("mm").hidden = true;
+  TEN.forEach((_, k) => setM(k, 0));
   $("n").disabled = false;
   $("go").disabled = false;
 }
 
-// Số lượng mỗi lần đặt: 1–20 phần
-const setQ = (v) => {
-  const q = Math.min(20, Math.max(1, parseInt(v) || 1));
-  $("qty").value = q;
-  $("mi").disabled = q <= 1;
-  $("pl").disabled = q >= 20;
+// Thực đơn: số phần của từng món (0–20) và tổng số đã chọn
+const setM = (k, v) => {
+  const q = Math.min(20, Math.max(0, parseInt(v) || 0));
+  const row = $("mb").children[k];
+  row.querySelector("input").value = q;
+  row.querySelector('[data-d="-1"]').disabled = q <= 0;
+  row.querySelector('[data-d="1"]').disabled = q >= 20;
+  row.classList.toggle("on", q > 0);
+  const qs = [...document.querySelectorAll("#mb input")].map((x) => +x.value);
+  const tong = qs.reduce((a, x) => a + x, 0);
+  $("mtot").textContent = tong
+    ? `Đã chọn ${qs.filter((x) => x > 0).length} món · ${tong} phần`
+    : "Chưa chọn món nào";
+  $("madd").disabled = !tong;
   return q;
 };
-setQ(1);
 
 $("go").addEventListener("click", moCua);
 $("reset").addEventListener("click", () => {
@@ -297,15 +324,48 @@ $("md").addEventListener("click", (e) => {
   if (e.target === $("md")) $("md").hidden = true;
 });
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") $("md").hidden = true;
+  if (e.key === "Escape") {
+    $("md").hidden = true;
+    $("mm").hidden = true;
+  }
 });
-$("order").addEventListener("click", () =>
-  datMon($("dish").value, $("who").value, setQ($("qty").value)),
-);
 $("rand").addEventListener("click", datNgauNhien);
-$("mi").addEventListener("click", () => setQ(+$("qty").value - 1));
-$("pl").addEventListener("click", () => setQ(+$("qty").value + 1));
-$("qty").addEventListener("change", () => setQ($("qty").value));
+
+// Thực đơn: mở popup, chọn số lượng từng món rồi thêm vào hàng đợi một lượt
+$("om").addEventListener("click", () => {
+  $("mm").hidden = false;
+});
+$("mx").addEventListener("click", () => {
+  $("mm").hidden = true;
+});
+$("mm").addEventListener("click", (e) => {
+  if (e.target === $("mm")) $("mm").hidden = true;
+});
+$("mb").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const k = b.dataset.k;
+  setM(k, +$("mb").children[k].querySelector("input").value + +b.dataset.d);
+});
+$("mb").addEventListener("change", (e) => {
+  if (e.target.matches("input")) setM(e.target.dataset.k, e.target.value);
+});
+$("mclr").addEventListener("click", () => TEN.forEach((_, k) => setM(k, 0)));
+$("madd").addEventListener("click", () => {
+  document.querySelectorAll("#mb input").forEach((x, k) => {
+    if (+x.value > 0) datMon(TEN[k], $("who").value, +x.value);
+  });
+  TEN.forEach((_, k) => setM(k, 0));
+  $("mm").hidden = true;
+});
+
+// Nhật ký: mở rộng / thu nhỏ
+$("lb").addEventListener("click", () => {
+  if (S) {
+    S.all = !S.all;
+    nk();
+  }
+});
 
 // Đổi tên đầu bếp (sửa trực tiếp ở ô tên trên thẻ)
 $("chefs").addEventListener("change", (e) => {
@@ -318,8 +378,9 @@ $("chefs").addEventListener("change", (e) => {
   document
     .querySelectorAll(`.nm[data-i="${i}"]`)
     .forEach((x) => (x.textContent = v));
-  const o = $("who").querySelector(`option[value="${i}"]`);
-  if (o) o.textContent = v;
+  document
+    .querySelectorAll(`.who option[value="${i}"]`)
+    .forEach((o) => (o.textContent = v));
 });
 
 // Bấm vào thẻ đầu bếp để xem thống kê riêng

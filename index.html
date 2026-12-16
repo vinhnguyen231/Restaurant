@@ -45,25 +45,7 @@
       <section class="panel" id="p1" hidden>
         <h2>Đặt món</h2>
         <div class="ctl">
-          <label>Món ăn<select id="dish"></select></label>
-          <label>Giao cho<select id="who"></select></label>
-          <div class="fld">
-            <span>Số lượng (tối đa 20)</span>
-            <div class="qty">
-              <button type="button" id="mi" class="ghost" aria-label="Giảm">
-                −</button
-              ><input
-                id="qty"
-                type="number"
-                min="1"
-                max="20"
-                value="1"
-              /><button type="button" id="pl" class="ghost" aria-label="Tăng">
-                +
-              </button>
-            </div>
-          </div>
-          <button id="order">Đặt món</button>
+          <button id="om">Mở thực đơn để đặt món</button>
         </div>
         <div class="ctl rnd">
           <label
@@ -74,9 +56,8 @@
               max="50"
               value="15"
           /></label>
-          <button id="rand" class="ghost">
-            Đặt ngẫu nhiên vào hàng đợi chung
-          </button>
+          <label>Giao cho<select id="wr" class="who"></select></label>
+          <button id="rand" class="ghost">Đặt ngẫu nhiên</button>
         </div>
       </section>
 
@@ -122,7 +103,16 @@
               </tr>
             </thead>
             <tbody id="tb"></tbody>
+            <tfoot>
+              <tr id="lm" hidden>
+                <td colspan="6" id="lmt"></td>
+              </tr>
+            </tfoot>
           </table>
+        </div>
+        <div class="lgf" id="lf" hidden>
+          <span class="note" id="li"></span>
+          <button id="lb" class="ghost"></button>
         </div>
       </section>
 
@@ -143,11 +133,7 @@
         <p class="sum" id="sum"></p>
       </section>
 
-      <p class="note">
-        Mỗi đầu bếp là một hàm async chạy xen kẽ trên một luồng JavaScript. Lấy
-        món và cập nhật thống kê đều đi qua một Mutex, tương đương
-        threading.Lock() trong Python.
-      </p>
+      <p class="note">© 2026 Nguyễn Văn Vịnh · GitHub</p>
     </main>
     <button id="up" class="up" hidden aria-label="Về đầu trang">
       Quay lại đầu trang
@@ -159,6 +145,38 @@
         <div class="act">
           <button id="no" class="ghost">Hủy</button
           ><button id="yes">Làm lại</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal" id="mm" hidden>
+      <div
+        class="box menu"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mmt"
+      >
+        <div class="hd">
+          <h2 id="mmt">Thực đơn nhà hàng</h2>
+          <button id="mx" class="ghost">Đóng</button>
+        </div>
+        <label>Giao cho<select id="who" class="who"></select></label>
+        <div class="mscroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Món ăn</th>
+                <th>Số lượng (tối đa 20)</th>
+              </tr>
+            </thead>
+            <tbody id="mb"></tbody>
+          </table>
+        </div>
+        <div class="mfoot">
+          <span class="note" id="mtot">Chưa chọn món nào</span>
+          <div class="act">
+            <button id="mclr" class="ghost">Bỏ chọn hết</button>
+            <button id="madd" disabled>Thêm vào hàng đợi</button>
+          </div>
         </div>
       </div>
     </div>

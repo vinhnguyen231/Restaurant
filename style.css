@@ -342,3 +342,57 @@ th {
   justify-content: flex-end;
   gap: 10px;
 }
+#tb:not(.all) tr:nth-child(n + 21) {
+  display: none;
+}
+tfoot td {
+  text-align: center;
+  color: var(--mu);
+  border-bottom: 0;
+}
+.lgf {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.box.menu {
+  max-width: 560px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+}
+.box .hd h2 {
+  margin: 0;
+}
+.mscroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 12px 0;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+}
+.mscroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--card);
+}
+.mscroll td:last-child {
+  width: 1%;
+}
+.mscroll tr.on td:first-child {
+  color: var(--ac);
+  font-weight: 700;
+}
+.mfoot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
