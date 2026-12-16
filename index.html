@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Nhà hàng Thuỷ Tạ – Đặt món</title>
+    <meta
+      name="claude:search"
+      content="Trang mô phỏng nhà hàng Thuỷ Tạ (Hồ Gươm) nhiều đầu bếp. Người dùng mở cửa với số đầu bếp tự chọn, đặt món Việt kèm số lượng tối đa 20 phần cho từng đầu bếp hoặc hàng đợi chung, đặt ngẫu nhiên với số món tùy chỉnh. Đầu bếp chỉ nấu khi có món đặt, có thể đổi tên, bấm vào để xem thống kê riêng theo tab. Có nhật ký giờ nấu, mutex, nút về đầu trang, giao diện sáng và tối."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <img
+        class="cover"
+        src="anh-bia.jpg"
+        alt="Ảnh bìa nhà hàng"
+        width="2048"
+        height="939"
+      />
+      <h1>Nhà hàng Thuỷ Tạ – Hồ Hoàn Kiếm</h1>
+      <p class="sub">
+        Đầu bếp chỉ nấu khi bạn đặt món. Xin vui lòng chờ đến lượt.
+      </p>
+
+      <section class="panel">
+        <div class="ctl">
+          <label
+            >Số đầu bếp (1–10)<input
+              id="n"
+              type="number"
+              min="1"
+              max="10"
+              value="3"
+          /></label>
+          <button id="go">Mở cửa nhà hàng</button>
+          <button id="reset" class="ghost">Làm lại</button>
+        </div>
+      </section>
+
+      <section class="panel" id="p1" hidden>
+        <h2>Đặt món</h2>
+        <div class="ctl">
+          <label>Món ăn<select id="dish"></select></label>
+          <label>Giao cho<select id="who"></select></label>
+          <div class="fld">
+            <span>Số lượng (tối đa 20)</span>
+            <div class="qty">
+              <button type="button" id="mi" class="ghost" aria-label="Giảm">
+                −</button
+              ><input
+                id="qty"
+                type="number"
+                min="1"
+                max="20"
+                value="1"
+              /><button type="button" id="pl" class="ghost" aria-label="Tăng">
+                +
+              </button>
+            </div>
+          </div>
+          <button id="order">Đặt món</button>
+        </div>
+        <div class="ctl rnd">
+          <label
+            >Số món ngẫu nhiên (1–50)<input
+              id="rn"
+              type="number"
+              min="1"
+              max="50"
+              value="15"
+          /></label>
+          <button id="rand" class="ghost">
+            Đặt ngẫu nhiên vào hàng đợi chung
+          </button>
+        </div>
+      </section>
+
+      <section class="panel" id="p2" hidden>
+        <h2>Hàng đợi chung</h2>
+        <div class="chips" id="q0"></div>
+      </section>
+      <section class="panel" id="p3" hidden>
+        <h2>
+          Khu bếp
+          <span class="note"
+            >(bấm vào đầu bếp để xem thống kê, sửa ô tên để đổi tên)</span
+          >
+        </h2>
+        <div class="grid" id="chefs"></div>
+      </section>
+
+      <section class="panel" id="p6" hidden>
+        <div class="hd">
+          <h2 id="dt"></h2>
+          <button id="x" class="ghost">Đóng</button>
+        </div>
+        <nav class="tabs" id="tabs">
+          <button data-t="a">Tổng quan</button
+          ><button data-t="b">Món đã nấu</button
+          ><button data-t="c">Theo món</button>
+        </nav>
+        <div id="dc"></div>
+      </section>
+
+      <section class="panel" id="p4" hidden>
+        <h2>Nhật ký thời gian từng món</h2>
+        <div class="wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Món</th>
+                <th>Đầu bếp</th>
+                <th>Bắt đầu</th>
+                <th>Kết thúc</th>
+                <th>Nấu (giây)</th>
+              </tr>
+            </thead>
+            <tbody id="tb"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel" id="p5" hidden>
+        <h2>Thống kê cả bếp</h2>
+        <div class="wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Đầu bếp</th>
+                <th>Số món</th>
+                <th>Tổng thời gian nấu (giây)</th>
+              </tr>
+            </thead>
+            <tbody id="st"></tbody>
+          </table>
+        </div>
+        <p class="sum" id="sum"></p>
+      </section>
+
+      <p class="note">
+        Mỗi đầu bếp là một hàm async chạy xen kẽ trên một luồng JavaScript. Lấy
+        món và cập nhật thống kê đều đi qua một Mutex, tương đương
+        threading.Lock() trong Python.
+      </p>
+    </main>
+    <button id="up" class="up" hidden aria-label="Về đầu trang">
+      Quay lại đầu trang
+    </button>
+    <div class="modal" id="md" hidden>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="mt">
+        <h2 id="mt">Làm lại từ đầu?</h2>
+        <p>Toàn bộ đơn đang chờ, nhật ký và thống kê hiện tại sẽ bị xóa.</p>
+        <div class="act">
+          <button id="no" class="ghost">Hủy</button
+          ><button id="yes">Làm lại</button>
+        </div>
+      </div>
+    </div>
+    <script src="script.js"></script>
+  </body>
+</html>
