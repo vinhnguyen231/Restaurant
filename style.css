@@ -224,6 +224,23 @@ th {
 }
 .chef {
   cursor: pointer;
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.35s ease;
+}
+@media (hover: hover) {
+  .chef:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chef {
+    transition: none;
+  }
+  .chef:hover {
+    transform: none;
+  }
 }
 .chef.sel {
   outline: 2px solid var(--ac);
