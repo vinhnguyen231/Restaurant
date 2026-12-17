@@ -555,7 +555,29 @@ main {
 @media (prefers-reduced-motion: reduce) {
   .modal,
   .modal *,
+  .fin,
   main {
     animation: none !important;
   }
+}
+.err {
+  margin: 8px 0 0;
+  color: #e5484d;
+  font-size: 0.9rem;
+}
+.fin {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ac);
+  color: #fff;
+  animation: len 0.3s ease;
+}
+.fin span {
+  margin-left: 6px;
+  opacity: 0.9;
+}
+.ds {
+  white-space: normal;
+  min-width: 220px;
 }

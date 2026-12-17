@@ -38,8 +38,10 @@
               value="3"
           /></label>
           <button id="go">Mở cửa nhà hàng</button>
+          <button id="cl" class="ghost" disabled>Đóng cửa nhà hàng</button>
           <button id="reset" class="ghost">Làm lại</button>
         </div>
+        <p class="err" id="ne" hidden></p>
       </section>
 
       <section class="panel" id="p1" hidden>
@@ -59,6 +61,7 @@
           <label>Giao cho<select id="wr" class="who"></select></label>
           <button id="rand" class="ghost">Đặt ngẫu nhiên</button>
         </div>
+        <p class="err" id="re" hidden></p>
       </section>
 
       <section class="panel" id="p2" hidden>
@@ -72,6 +75,12 @@
             >(bấm vào đầu bếp để xem thống kê, sửa ô tên để đổi tên)</span
           >
         </h2>
+        <p class="fin" id="fin" hidden>
+          <b>Tất cả các món ăn đã được chế biến xong!</b>
+          <span id="fs" hidden
+            >Nhà hàng đã đóng cửa, các đầu bếp đã kết thúc ca làm việc.</span
+          >
+        </p>
         <div class="grid" id="chefs"></div>
       </section>
 
@@ -89,12 +98,16 @@
       </section>
 
       <section class="panel" id="p4" hidden>
-        <h2>Nhật ký thời gian từng món</h2>
+        <div class="hd">
+          <h2>Nhật ký thời gian từng món</h2>
+          <button id="lx" class="ghost" disabled>Xuất nhật ký (.txt)</button>
+        </div>
         <div class="wrap">
           <table>
             <thead>
               <tr>
                 <th>#</th>
+                <th>Mã</th>
                 <th>Món</th>
                 <th>Đầu bếp</th>
                 <th>Bắt đầu</th>
@@ -105,7 +118,7 @@
             <tbody id="tb"></tbody>
             <tfoot>
               <tr id="lm" hidden>
-                <td colspan="6" id="lmt"></td>
+                <td colspan="7" id="lmt"></td>
               </tr>
             </tfoot>
           </table>
@@ -125,6 +138,7 @@
                 <th>Đầu bếp</th>
                 <th>Số món</th>
                 <th>Tổng thời gian nấu (giây)</th>
+                <th>Các món đã hoàn thành</th>
               </tr>
             </thead>
             <tbody id="st"></tbody>
