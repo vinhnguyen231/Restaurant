@@ -13,7 +13,7 @@
     />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body>
+  <body class="lock">
     <main>
       <img
         class="cover"
@@ -138,6 +138,7 @@
     <button id="up" class="up" hidden aria-label="Về đầu trang">
       Quay lại đầu trang
     </button>
+    <button id="out" class="out" aria-label="Đăng xuất">Đăng xuất</button>
     <div class="modal" id="md" hidden>
       <div class="box" role="dialog" aria-modal="true" aria-labelledby="mt">
         <h2 id="mt">Làm lại từ đầu?</h2>
@@ -178,6 +179,55 @@
             <button id="madd" disabled>Thêm vào hàng đợi</button>
           </div>
         </div>
+      </div>
+    </div>
+    <div class="modal" id="mo" hidden>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="mot">
+        <h2 id="mot">Đăng xuất?</h2>
+        <p>
+          Phiên nhà hàng đang chạy sẽ bị dừng, toàn bộ đơn, nhật ký và thống kê
+          sẽ bị xóa.
+        </p>
+        <div class="act">
+          <button id="ono" class="ghost">Hủy</button
+          ><button id="oyes">Đăng xuất</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal login" id="lg">
+      <div
+        class="box lgbox"
+        id="lgb"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lgt"
+      >
+        <div class="logo" aria-hidden="true">🍜</div>
+        <h2 id="lgt">Quản lý nhà hàng</h2>
+        <p class="sub">Vui lòng đăng nhập để tiếp tục</p>
+        <form id="lgf">
+          <div class="fld">
+            <label for="lu">Tên đăng nhập</label>
+            <input id="lu" name="username" autocomplete="username" required />
+          </div>
+          <div class="fld">
+            <label for="lp">Mật khẩu</label>
+            <div class="pw">
+              <input
+                id="lp"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+              <button type="button" id="ltg" class="ghost">Hiện</button>
+            </div>
+          </div>
+          <p class="err" id="le" role="alert" hidden>
+            Sai tên đăng nhập hoặc mật khẩu
+          </p>
+          <button type="submit">Đăng nhập</button>
+        </form>
       </div>
     </div>
     <script src="script.js"></script>

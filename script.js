@@ -38,6 +38,43 @@ const esc = (t) =>
 // Tên đầu bếp hiển thị bằng span.nm để đổi tên là cập nhật mọi nơi
 const tag = (i) => `<span class="nm" data-i="${i}">${esc(S.name[i])}</span>`;
 
+// Popup: mở có hiệu ứng nảy vào, đóng có hiệu ứng mờ dần rồi mới ẩn
+const moPopup = (el) => {
+  clearTimeout(el.t);
+  el.classList.remove("dong");
+  el.hidden = false;
+};
+const dongPopup = (el) => {
+  if (el.hidden || el.classList.contains("dong")) return;
+  el.classList.add("dong");
+  const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
+  el.t = setTimeout(() => {
+    el.hidden = true;
+    el.classList.remove("dong");
+  }, ms);
+};
+// Lắc nhẹ khi nhập sai
+const lac = (el) => {
+  el.classList.remove("lac");
+  void el.offsetWidth; // khởi động lại hiệu ứng
+  el.classList.add("lac");
+};
+
+// Đăng nhập: lưu trạng thái trong sessionStorage (đóng tab là phải đăng nhập lại)
+const daDangNhap = () => {
+  try {
+    return sessionStorage.getItem("dn") === "1";
+  } catch (e) {
+    return false;
+  }
+};
+const luuDangNhap = (v) => {
+  try {
+    if (v) sessionStorage.setItem("dn", "1");
+    else sessionStorage.removeItem("dn");
+  } catch (e) {}
+};
+
 // Mutex: mỗi lần chỉ một tác vụ chạy trong run() (tương đương threading.Lock)
 class Mutex {
   constructor() {
@@ -201,7 +238,7 @@ function nk() {
   $("li").textContent = S.all
     ? `Đang hiển thị toàn bộ ${n} món`
     : `Đang hiển thị 20/${n} món`;
-    $("lb").textContent = S.all ? "Thu nhỏ" : `Mở rộng (${n} món)`;
+  $("lb").textContent = S.all ? "Thu nhỏ" : `Mở rộng toàn bộ (${n} món)`;
 }
 
 // Thống kê cả bếp
@@ -285,7 +322,7 @@ function lamLai() {
   if (s) s.wait.splice(0).forEach((r) => r());
   PANELS.forEach((p) => ($(p).hidden = true));
   $("p6").hidden = true;
-  $("mm").hidden = true;
+  dongPopup($("mm"));
   TEN.forEach((_, k) => setM(k, 0));
   $("n").disabled = false;
   $("go").disabled = false;
@@ -310,36 +347,80 @@ const setM = (k, v) => {
 
 $("go").addEventListener("click", moCua);
 $("reset").addEventListener("click", () => {
-  if (S) $("md").hidden = false;
+  if (S) moPopup($("md"));
   else lamLai();
 });
 $("yes").addEventListener("click", () => {
-  $("md").hidden = true;
+  dongPopup($("md"));
   lamLai();
 });
-$("no").addEventListener("click", () => {
-  $("md").hidden = true;
-});
+$("no").addEventListener("click", () => dongPopup($("md")));
 $("md").addEventListener("click", (e) => {
-  if (e.target === $("md")) $("md").hidden = true;
+  if (e.target === $("md")) dongPopup($("md"));
 });
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    $("md").hidden = true;
-    $("mm").hidden = true;
+  if (e.key === "Escape") ["md", "mm", "mo"].forEach((id) => dongPopup($(id)));
+});
+
+// Đăng nhập (chỉ chặn ở giao diện): tài khoản admin / admin
+const vaoApp = () => {
+  document.body.classList.remove("lock");
+  $("lgf").reset();
+  $("le").hidden = true;
+  $("lp").type = "password";
+  $("ltg").textContent = "Hiện";
+  dongPopup($("lg"));
+};
+$("lgf").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("lu").value.trim() === "admin" && $("lp").value === "admin") {
+    luuDangNhap(true);
+    vaoApp();
+  } else {
+    $("le").hidden = false;
+    $("lp").value = "";
+    $("lp").focus();
+    lac($("lgb"));
   }
+});
+$("lgf").addEventListener("input", () => {
+  $("le").hidden = true;
+});
+$("ltg").addEventListener("click", () => {
+  const an = $("lp").type === "password";
+  $("lp").type = an ? "text" : "password";
+  $("ltg").textContent = an ? "Ẩn" : "Hiện";
+});
+
+// Đăng xuất: nhà hàng đang chạy thì hỏi xác nhận, rồi dừng phiên và về màn hình đăng nhập
+const dangXuat = () => {
+  luuDangNhap(false);
+  lamLai();
+  scrollTo(0, 0);
+  $("lgb").classList.remove("lac");
+  moPopup($("lg"));
+  $("lu").focus();
+  setTimeout(() => document.body.classList.add("lock"), 250);
+};
+$("out").addEventListener("click", () => {
+  if (S) moPopup($("mo"));
+  else dangXuat();
+});
+$("oyes").addEventListener("click", () => {
+  dongPopup($("mo"));
+  dangXuat();
+});
+$("ono").addEventListener("click", () => dongPopup($("mo")));
+$("mo").addEventListener("click", (e) => {
+  if (e.target === $("mo")) dongPopup($("mo"));
 });
 $("rand").addEventListener("click", datNgauNhien);
 
 // Thực đơn: mở popup, chọn số lượng từng món rồi thêm vào hàng đợi một lượt
-$("om").addEventListener("click", () => {
-  $("mm").hidden = false;
-});
-$("mx").addEventListener("click", () => {
-  $("mm").hidden = true;
-});
+$("om").addEventListener("click", () => moPopup($("mm")));
+$("mx").addEventListener("click", () => dongPopup($("mm")));
 $("mm").addEventListener("click", (e) => {
-  if (e.target === $("mm")) $("mm").hidden = true;
+  if (e.target === $("mm")) dongPopup($("mm"));
 });
 $("mb").addEventListener("click", (e) => {
   const b = e.target.closest("button");
@@ -356,7 +437,7 @@ $("madd").addEventListener("click", () => {
     if (+x.value > 0) datMon(TEN[k], $("who").value, +x.value);
   });
   TEN.forEach((_, k) => setM(k, 0));
-  $("mm").hidden = true;
+  dongPopup($("mm"));
 });
 
 // Nhật ký: mở rộng / thu nhỏ
@@ -416,3 +497,11 @@ addEventListener(
 $("up").addEventListener("click", () =>
   scrollTo({ top: 0, behavior: "smooth" }),
 );
+
+// Khởi động: đã đăng nhập trong phiên này thì vào thẳng ứng dụng
+if (daDangNhap()) {
+  document.body.classList.remove("lock");
+  $("lg").hidden = true;
+} else {
+  $("lu").focus();
+}
