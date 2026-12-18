@@ -70,7 +70,7 @@ Có hai cách. Người chỉ muốn dùng thử trên **Windows 64-bit** nên c
 - **Nhật ký:** tệp `restaurant_log.txt` được tạo **cạnh file `NhaHangThuyTa.exe`** (chạy từ mã nguồn thì cạnh `app.py`) và **ghi đè mỗi lần bấm "Mở cửa nhà hàng"**. Muốn giữ nhật ký của ca cũ thì đổi tên hoặc sao chép tệp trước khi mở ca mới. Nên đặt file `.exe` trong một thư mục riêng, ví dụ `Documents\NhaHangThuyTa`, để tệp nhật ký nằm gọn một chỗ.
 - Đơn hàng, nhật ký trên màn hình và thống kê nằm trong bộ nhớ nên **tắt ứng dụng là mất**, chỉ còn tệp `restaurant_log.txt`.
 
-### 2.3. Chạy từ mã nguồn Python (cho người muốn xem hoặc sửa mã)
+### 2.3. Chạy từ mã nguồn Python (cho người muốn xem mã)
 
 1. **Cài Python 3.9 trở lên** từ https://www.python.org/downloads/. Ở màn hình đầu tiên của trình cài đặt, **tick ô "Add python.exe to PATH"**.
 2. Tải mã nguồn: trên trang repo bấm **Code → Download ZIP** rồi giải nén, hoặc dùng `git clone`.
