@@ -1,0 +1,67 @@
+# Tự đóng gói ứng dụng thành một file NhaHangThuyTa.exe cho Windows 64-bit.
+# Chạy khi tạo bản phát hành mới (tag dạng v1.0.0), hoặc khi bấm "Run workflow" trong tab Actions.
+name: Đóng gói bản Windows
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Lấy mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài Python 3.12 (64-bit)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: Cài thư viện và PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Đóng gói thành một file .exe
+        shell: pwsh
+        run: |
+          $tep = @("index.html", "style.css", "script.js", "anh-bia.jpg") | Where-Object { Test-Path $_ }
+          $themTep = $tep | ForEach-Object { "--add-data", "$_;." }
+          pyinstaller --noconfirm --clean --onefile --console --name NhaHangThuyTa @themTep app.py
+
+      - name: Chạy thử file .exe
+        shell: pwsh
+        run: |
+          $env:NO_BROWSER = "1"
+          $env:PORT = "5055"
+          Start-Process -FilePath "dist\NhaHangThuyTa.exe" -WindowStyle Hidden
+          Start-Sleep -Seconds 10
+          try {
+            $trang = Invoke-WebRequest "http://127.0.0.1:5055/" -UseBasicParsing
+            $trangThai = Invoke-WebRequest "http://127.0.0.1:5055/api/state" -UseBasicParsing
+            if ($trang.StatusCode -ne 200 -or $trangThai.StatusCode -ne 200) { throw "Ứng dụng không phản hồi đúng" }
+            Write-Host "File .exe chạy tốt."
+          } finally {
+            taskkill /IM NhaHangThuyTa.exe /F /T | Out-Null
+            $global:LASTEXITCODE = 0
+          }
+
+      - name: Lưu file .exe trong tab Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: NhaHangThuyTa-windows-x64
+          path: dist/NhaHangThuyTa.exe
+
+      - name: Gắn file .exe vào bản phát hành
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/NhaHangThuyTa.exe
+          generate_release_notes: true

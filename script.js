@@ -57,6 +57,11 @@ const C = {
   tab: "a",
   all: false,
   nm: {}, // tên đầu bếp theo mã
+  rid: null, // mã ca làm việc trên máy chủ (đổi khi mở ca mới)
+  rows: new Map(), // các dòng nhật ký đã vẽ, theo số định danh của phần món
+  srv0: 0, // giờ máy chủ lúc nhận trạng thái gần nhất
+  perf0: 0, // mốc performance.now() tương ứng
+  nhap: null, // danh sách món đang xem lại: { nguon: "menu" | "rand", token }
 };
 
 // Popup: mở có hiệu ứng nảy vào, đóng có hiệu ứng mờ dần rồi mới ẩn
@@ -74,12 +79,6 @@ const dongPopup = (el) => {
     el.classList.remove("dong");
   }, ms);
 };
-// Lắc nhẹ khi nhập sai
-const lac = (el) => {
-  el.classList.remove("lac");
-  void el.offsetWidth; // khởi động lại hiệu ứng
-  el.classList.add("lac");
-};
 
 // Gọi máy chủ Python: GET khi không có body, POST (JSON) khi có body
 const api = async (url, body) => {
@@ -95,7 +94,6 @@ const api = async (url, body) => {
           },
     );
     const d = await r.json().catch(() => ({}));
-    if (r.status === 401 && url !== "/api/login") veDangNhap();
     return { ...d, ok: r.ok, status: r.status };
   } catch (e) {
     return {
@@ -109,7 +107,7 @@ const api = async (url, body) => {
 // Thực đơn (popup đặt món): mỗi món có bộ chọn số lượng 0–20
 $("mb").innerHTML = TEN.map(
   (t, k) =>
-    `<tr><td>${t}</td><td><div class="qty"><button type="button" class="ghost" data-k="${k}" data-d="-1" aria-label="Giảm" disabled>−</button><input type="number" min="0" max="20" value="0" data-k="${k}" aria-label="Số lượng ${t}"><button type="button" class="ghost" data-k="${k}" data-d="1" aria-label="Tăng">+</button></div></td></tr>`,
+    `<tr><td><span class="ma">M${String(k + 1).padStart(2, "0")}</span>${t}</td><td><div class="qty"><button type="button" class="ghost" data-k="${k}" data-d="-1" aria-label="Giảm" disabled>−</button><input type="number" min="0" max="20" value="0" data-k="${k}" aria-label="Số lượng ${t}"><button type="button" class="ghost" data-k="${k}" data-d="1" aria-label="Tăng">+</button></div></td></tr>`,
 ).join("");
 
 // Thực đơn: số phần của từng món (0–20) và tổng số đã chọn
@@ -126,14 +124,80 @@ const setM = (k, v) => {
     ? `Đã chọn ${qs.filter((x) => x > 0).length} món · ${tong} phần`
     : "Chưa chọn món nào";
   $("madd").disabled = !tong;
+  $("mclr").disabled = !tong;
   return q;
 };
 
 // ---------- Vẽ giao diện từ trạng thái do máy chủ gửi ----------
-const chips = (a) =>
-  a
-    .map((m) => `<span class="chip">${m.ma} · ${m.ten} · ${m.s}s</span>`)
-    .join("") || '<span class="note">Trống</span>';
+const giam = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// Hàng đợi món (thanh kẹp phiếu): giữ nguyên phiếu cũ, thêm phiếu mới ở cuối.
+// Phiếu được đầu bếp lấy thì "bay" vào thẻ của đầu bếp đó, chỗ trống thu lại để các phiếu sau tiến lên.
+function veHang(el, items) {
+  const cu = new Map(
+    [...el.querySelectorAll(".chip:not(.lay)")].map((c) => [c.dataset.id, c]),
+  );
+  const moi = new Set(items.map((m) => String(m.id)));
+  cu.forEach((c, id) => {
+    if (moi.has(id)) return;
+    const db = C.st && C.st.chefs.find((x) => x.cur && String(x.cur.id) === id);
+    const the = db && document.querySelector(`.chef[data-i="${db.id}"]`);
+    c.style.setProperty("--w", c.offsetWidth + "px");
+    if (the && bay(c, the)) c.classList.add("di"); // phiếu gốc ẩn, chỉ còn bản đang bay
+    c.classList.add("lay");
+    setTimeout(() => c.remove(), giam() ? 0 : 700);
+  });
+  items.forEach((m) => {
+    if (cu.has(String(m.id))) return;
+    const c = document.createElement("span");
+    c.className = "chip";
+    c.dataset.id = m.id;
+    c.style.setProperty("--r", ((m.id * 7) % 5) - 2 + "deg"); // phiếu kẹp hơi lệch cho tự nhiên
+    c.innerHTML = `<span class="tk-ma">${m.ma}</span><span class="tk-ten">${m.ten}</span><span class="tk-s">${m.s} giây</span>`;
+    el.appendChild(c);
+  });
+}
+
+// Phiếu bay theo đường cong từ thanh kẹp vào thẻ đầu bếp
+function bay(c, the) {
+  const g = c.cloneNode(true);
+  if (giam() || !g.animate) return false;
+  const a = c.getBoundingClientRect(),
+    b = the.getBoundingClientRect();
+  g.classList.add("bay");
+  Object.assign(g.style, {
+    left: a.left + "px",
+    top: a.top + "px",
+    width: a.width + "px",
+    height: a.height + "px",
+  });
+  document.body.appendChild(g);
+  const dx = b.left + b.width / 2 - (a.left + a.width / 2),
+    dy = b.top + 24 - (a.top + a.height / 2);
+  g.animate(
+    [
+      { transform: "none", opacity: 1 },
+      {
+        transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) rotate(-10deg) scale(0.95)`,
+        opacity: 1,
+        offset: 0.45,
+      },
+      {
+        transform: `translate(${dx}px, ${dy}px) rotate(8deg) scale(0.3)`,
+        opacity: 0,
+      },
+    ],
+    { duration: 800, easing: "cubic-bezier(0.45, 0, 0.25, 1)" },
+  ).onfinish = () => g.remove();
+  return true;
+}
+
+// Số "nhảy" lên khi tăng
+const nhay = (el) => {
+  el.classList.remove("nhay");
+  void el.offsetWidth; // khởi động lại hiệu ứng
+  el.classList.add("nhay");
+};
 
 // Dựng thẻ đầu bếp và danh sách "Giao cho" (chỉ khi số đầu bếp thay đổi)
 function xayBep(d) {
@@ -141,7 +205,13 @@ function xayBep(d) {
   $("chefs").innerHTML = d.chefs
     .map(
       (c) =>
-        `<div class="chef" data-i="${c.id}"><input class="nmi" data-i="${c.id}" value="${esc(c.name)}" maxlength="20" aria-label="Tên đầu bếp ${c.id}"><p id="s${c.id}"></p><div class="bar"><i id="b${c.id}"></i></div><small id="c${c.id}"></small><div class="chips pend" id="q${c.id}"></div></div>`,
+        `<div class="chef" data-i="${c.id}"><div class="chef-hd"><input class="nmi" data-i="${c.id}" value="${esc(c.name)}" maxlength="20" aria-label="Tên đầu bếp ${c.id}"><span class="chao" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 34 18"><path d="M1 7h22v2.5A7.5 7.5 0 0 1 15.5 17h-7A7.5 7.5 0 0 1 1 9.5z"/><rect x="22" y="8" width="11" height="2.6" rx="1.3"/></svg></span><span class="hh ranh" id="h${c.id}">Rảnh</span></div><p id="s${c.id}"></p><div class="bar"><i id="b${c.id}"></i></div><small id="c${c.id}"></small><div class="chips pend" id="q${c.id}"></div></div>`,
+    )
+    .join("");
+  $("st").innerHTML = d.chefs
+    .map(
+      (c) =>
+        `<tr><td id="tn${c.id}"></td><td id="ts${c.id}">0</td><td id="tt${c.id}">0.00</td><td class="ds" id="td${c.id}"></td></tr>`,
     )
     .join("");
   const opts =
@@ -157,10 +227,11 @@ function chayBar(c, now) {
   card.dataset.cur = c.cur.ma;
   const da = Math.max(0, now - c.cur.bd);
   const bar = $("b" + c.id);
+  bar.classList.remove("sap");
   bar.style.transition = "none";
-  bar.style.width = Math.min(100, (da / c.cur.s) * 100) + "%";
+  bar.style.width = Math.min(100, (da / c.cur.t) * 100) + "%";
   bar.offsetWidth;
-  bar.style.transition = `width ${Math.max(0, c.cur.s - da)}s linear`;
+  bar.style.transition = `width ${Math.max(0, c.cur.t - da)}s linear, background-color 0.5s ease`;
   bar.style.width = "100%";
 }
 
@@ -176,31 +247,44 @@ function veBep(c, now) {
     ? `${ten} đang nấu món <b>${c.cur.ten}</b> trong ${c.cur.s} giây...`
     : xong +
       (c.ended ? "Đã hết món, kết thúc ca." : "Đang chờ khách đặt món...");
-  $("c" + c.id).textContent = `${c.so} món · ${c.tg.toFixed(2)} giây`;
-  $("q" + c.id).innerHTML = chips(c.queue);
+  // huy hiệu trạng thái và hiệu ứng chảo lắc / khói khi đang nấu
+  const tt = c.cur ? "dang" : c.ended ? "het" : "ranh";
+  document.querySelector(`.chef[data-i="${c.id}"]`).classList.toggle("dang", tt === "dang");
+  const hh = $("h" + c.id);
+  if (hh.dataset.tt !== tt) {
+    hh.dataset.tt = tt;
+    hh.className = "hh " + tt;
+    hh.textContent = { dang: "Đang nấu", ranh: "Rảnh", het: "Hết ca" }[tt];
+  }
+  veHang($("q" + c.id), c.queue);
   chayBar(c, now);
 }
 
 function veTrangThai(d) {
   C.open = true;
+  if (C.rid !== d.rid) {
+    // ca làm việc mới: xóa dữ liệu đã vẽ của ca cũ
+    C.rid = d.rid;
+    C.n = 0;
+    C.rows.clear();
+    $("tb").innerHTML = "";
+    $("q0").innerHTML = "";
+  }
   PANELS.forEach((p) => ($(p).hidden = false));
+  $("ca").hidden = false;
   $("n").disabled = true;
   $("go").disabled = true;
   ["cl", "om", "rand"].forEach((id) => ($(id).disabled = d.closing));
   C.nm = {};
   d.chefs.forEach((c) => (C.nm[c.id] = c.name));
   if (C.n !== d.chefs.length) xayBep(d);
-  $("q0").innerHTML = chips(d.shared);
+  veHang($("q0"), d.shared);
   d.chefs.forEach((c) => veBep(c, d.now));
-  $("tb").innerHTML = d.log
-    .map(
-      (b) =>
-        `<tr><td>${b.no}</td><td>${b.ma}</td><td>${b.ten}</td><td>${esc(C.nm[b.cb])}</td><td>${fmt(b.bd)}</td><td>${b.kt ? fmt(b.kt) : "…"}</td><td>${b.d != null ? b.d.toFixed(2) : "…"}</td></tr>`,
-    )
-    .join("");
+  veLog(d);
   nk();
   tk(d);
   vd();
+  tick();
 }
 
 // Nhật ký: mặc định chỉ hiện 20 món đầu, có nút mở rộng / thu nhỏ
@@ -217,29 +301,88 @@ function nk() {
   $("lb").textContent = C.all ? "Thu nhỏ" : `Mở rộng toàn bộ (${n} món)`;
 }
 
-// Thống kê cả bếp + thông báo hoàn tất
+// Nhật ký: giữ nguyên dòng cũ, thêm dòng mới; món vừa xong thì giờ kết thúc và thời gian nấu hiện ra nhẹ nhàng
+function veLog(d) {
+  const dau = C.rows.size === 0; // lần vẽ đầu (mở trang giữa ca): không chạy hiệu ứng cho cả loạt
+  d.log.forEach((b) => {
+    let tr = C.rows.get(b.id);
+    if (!tr) {
+      tr = document.createElement("tr");
+      tr.innerHTML = `<td>${b.no}</td><td>${b.ma}</td><td>${b.ten}</td><td></td><td>${fmt(b.bd)}</td><td>…</td><td>…</td>`;
+      if (!dau) tr.className = "moi-dong"; // dòng mới trượt vào kèm nền sáng thoáng
+      $("tb").appendChild(tr);
+      C.rows.set(b.id, tr);
+    }
+    if (tr.children[3].textContent !== C.nm[b.cb])
+      tr.children[3].textContent = C.nm[b.cb];
+    if (b.kt && !tr.dataset.xong) {
+      tr.dataset.xong = "1";
+      tr.children[5].textContent = fmt(b.kt);
+      tr.children[6].innerHTML = `${b.d.toFixed(2)} <span class="dau">Xong</span>`;
+      tr.children[5].classList.add("moi");
+      tr.children[6].classList.add("moi");
+    }
+  });
+}
+
+// Mở rộng / thu nhỏ nhật ký: mở ra nhanh dần cho tới khi mở hết, thu lại chậm dần cho êm
+function moRong(mo) {
+  const w = $("tb").closest(".wrap");
+  const h0 = w.offsetHeight;
+  C.all = mo;
+  nk();
+  const h1 = w.offsetHeight;
+  if (h0 === h1 || giam()) return;
+  const ms = mo ? 900 : 500;
+  clearTimeout(w.t);
+  w.style.transition = "none";
+  w.style.overflow = "hidden";
+  w.style.height = h0 + "px";
+  void w.offsetHeight;
+  w.style.transition = `height ${ms}ms ${mo ? "cubic-bezier(0.55, 0, 1, 0.45)" : "cubic-bezier(0, 0.55, 0.45, 1)"}`;
+  w.style.height = h1 + "px";
+  w.t = setTimeout(() => {
+    w.style.height = w.style.overflow = w.style.transition = "";
+  }, ms + 50);
+}
+
+// Thống kê cả bếp + thông báo hoàn tất (tổng thời gian nấu do tick() cho chạy tăng dần)
 function tk(d) {
   const ch = d.chefs;
-  const seq = ch.reduce((a, c) => a + c.tg, 0);
   const top = Math.max(...ch.map((c) => +c.tg.toFixed(2)));
-  const real = d.t0 && d.t1 ? d.t1 - d.t0 : 0;
-  const ds = (id) =>
+  ch.forEach((c) => {
+    $("tn" + c.id).textContent = c.name;
+    const ts = $("ts" + c.id);
+    if (ts.textContent !== String(c.so)) {
+      const tang = +ts.textContent < c.so;
+      ts.textContent = c.so;
+      if (tang) nhay(ts);
+    }
+    const box = $("td" + c.id);
     d.log
-      .filter((b) => b.cb === id && b.kt)
-      .map((b) => `${b.ten} (${b.ma})`)
-      .join(", ") || "–";
-  $("st").innerHTML = ch
-    .map(
-      (c) =>
-        `<tr><td>${esc(c.name)}</td><td>${c.so}</td><td>${c.tg.toFixed(2)}</td><td class="ds">${ds(c.id)}</td></tr>`,
-    )
-    .join("");
-  $("sum").innerHTML = d.so
-    ? `Tổng số món đã nấu: <b>${d.so}</b><br>Tổng thời gian nấu cộng dồn: <b>${seq.toFixed(2)} giây</b><br>Thời gian thực tế: <b>${real.toFixed(2)} giây</b><br>Đầu bếp bận nhất: <b>${ch
-        .filter((c) => +c.tg.toFixed(2) === top)
-        .map((c) => esc(c.name))
-        .join(", ")}</b>`
-    : "Chưa có món nào được nấu.";
+      .filter((b) => b.cb === c.id && b.kt)
+      .slice(box.children.length)
+      .forEach((b) => {
+        const s = document.createElement("span");
+        s.className = "dm moi"; // món vừa hoàn thành hiện ra nhẹ nhàng
+        s.textContent = `${b.ten} (${b.ma})`;
+        box.appendChild(s);
+      });
+  });
+  const chay = d.so > 0 || ch.some((c) => c.cur);
+  if (!chay) $("sum").textContent = "Chưa có món nào được nấu.";
+  else {
+    if (!$("tso"))
+      $("sum").innerHTML = `Tổng số món đã nấu: <b id="tso" class="so">0</b><br>Tổng thời gian nấu cộng dồn: <b><span id="tsum">0.00</span> giây</b><span id="tbn"></span>`;
+    if (+$("tso").textContent < d.so) nhay($("tso")); // số tổng món nhảy lên khi tăng
+    $("tso").textContent = d.so;
+    $("tbn").innerHTML = d.so
+      ? `<br>Đầu bếp bận nhất: <b>${ch
+          .filter((c) => +c.tg.toFixed(2) === top)
+          .map((c) => esc(c.name))
+          .join(", ")}</b>`
+      : "";
+  }
   $("lx").disabled = !d.so;
   $("fin").hidden = !d.all_done;
   $("fs").hidden = !d.closed;
@@ -267,7 +410,7 @@ function vd() {
       nho = n && h.reduce((a, b) => (b.d < a.d ? b : a));
     const r = [
       ["Số món đã nấu", n],
-      ["Tổng thời gian nấu", c.tg.toFixed(2) + " giây"],
+      ["Tổng thời gian nấu", `<span id="dtt">${c.tg.toFixed(2)}</span> giây`],
       ["Trung bình mỗi món", n ? (c.tg / n).toFixed(2) + " giây" : "–"],
       ["Món nấu lâu nhất", n ? `${lon.ten} (${lon.d.toFixed(2)} giây)` : "–"],
       ["Món nấu nhanh nhất", n ? `${nho.ten} (${nho.d.toFixed(2)} giây)` : "–"],
@@ -304,12 +447,49 @@ function veKhongMo() {
   $("p6").hidden = true;
   $("fin").hidden = true;
   $("chefs").innerHTML = "";
-  dongPopup($("mm"));
+  $("st").innerHTML = "";
+  $("tb").innerHTML = "";
+  $("q0").innerHTML = "";
+  C.rows.clear();
+  C.rid = null;
+  C.nhap = null;
+  $("ca").hidden = true;
+  $("cat").textContent = "00:00:00";
+  delete $("cat").dataset.v;
+  ["mm", "mc1", "mc2"].forEach((id) => dongPopup($(id)));
   TEN.forEach((_, k) => setM(k, 0));
   $("n").disabled = false;
   $("go").disabled = false;
   $("cl").disabled = true;
 }
+
+// Chạy 20 lần mỗi giây: tổng thời gian nấu tăng dần khi đầu bếp đang nấu,
+// đồng hồ ca làm (giờ:phút:giây) chạy theo thời gian thực
+const p2 = (n) => String(n).padStart(2, "0");
+function tick() {
+  const d = C.st;
+  if (!C.open || !d) return;
+  const now = C.srv0 + (performance.now() - C.perf0) / 1000; // giờ máy chủ ước tính
+  let seq = 0;
+  d.chefs.forEach((c) => {
+    const dang = c.cur ? Math.min(c.cur.t, Math.max(0, now - c.cur.bd)) : 0;
+    if (c.cur) $("b" + c.id).classList.toggle("sap", dang >= c.cur.t * 0.8); // sắp xong: đổi màu
+    const t = (c.tg + dang).toFixed(2);
+    seq += c.tg + dang;
+    $("tt" + c.id).textContent = t;
+    $("c" + c.id).textContent = `${c.so} món · ${t} giây`;
+    if (C.sel === String(c.id) && $("dtt")) $("dtt").textContent = t;
+  });
+  if ($("tsum")) $("tsum").textContent = seq.toFixed(2);
+  const g = Math.max(0, Math.floor((d.t_closed || now) - d.t_open));
+  const ca = `${p2(Math.floor(g / 3600))}:${p2(Math.floor(g / 60) % 60)}:${p2(g % 60)}`;
+  if ($("cat").dataset.v !== ca) {
+    $("cat").dataset.v = ca;
+    $("cat").innerHTML = ca.replace(/:/g, '<span class="hc">:</span>'); // dấu hai chấm nhấp nháy theo giây
+  }
+  $("ca").classList.toggle("dung", !!d.t_closed);
+}
+setInterval(tick, 50);
 
 // ---------- Hỏi máy chủ trạng thái khoảng 3 lần mỗi giây ----------
 async function hoi(g) {
@@ -320,6 +500,8 @@ async function hoi(g) {
     if (d.open) {
       C.ver = d.ver;
       C.st = d;
+      C.srv0 = d.now;
+      C.perf0 = performance.now();
       veTrangThai(d);
     } else if (C.open) veKhongMo();
   }
@@ -330,10 +512,6 @@ const batDauHoi = () => {
   C.ver = -1;
   clearTimeout(C.timer);
   hoi(C.gen);
-};
-const dungHoi = () => {
-  C.gen++;
-  clearTimeout(C.timer);
 };
 
 // ---------- Hành động gửi lên máy chủ ----------
@@ -359,78 +537,37 @@ async function datNgauNhien() {
     return;
   }
   $("re").hidden = true;
-  const r = await api("/api/random", { count: +$("rn").value, to: $("wr").value });
+  const r = await api("/api/preview", { count: +$("rn").value, to: $("wr").value });
   if (!r.ok) loi("re", r.error || "Không đặt được món.");
-  else batDauHoi();
+  else moNhap("rand", r, $("wr").selectedOptions[0].textContent);
+}
+
+// Bảng xem lại: liệt kê từng phần món sẽ thêm (mã, tên, thời gian dự kiến) theo đúng thứ tự vào hàng đợi.
+// Bảng chỉ để xem, không sửa món; muốn sửa thì quay lại thực đơn.
+function moNhap(nguon, r, dich) {
+  C.nhap = { nguon, token: r.token };
+  const tong = r.items.reduce((a, m) => a + m.s, 0);
+  const loai = new Set(r.items.map((m) => m.ma)).size;
+  $("mc2h").textContent =
+    nguon === "menu" ? "Xem lại món sẽ thêm" : "Xem lại món đặt ngẫu nhiên";
+  $("mc2t").innerHTML = `<b>${r.items.length}</b> phần (${loai} món) · tổng thời gian dự kiến <b>${tong}</b> giây · giao cho <b>${esc(dich)}</b>`;
+  $("mc2b").innerHTML = r.items
+    .map(
+      (m, k) =>
+        `<tr style="--i: ${k}"><td>${k + 1}</td><td>${m.ma}</td><td>${m.ten}</td><td>${m.s} giây</td></tr>`,
+    )
+    .join("");
+  $("mc2b").closest(".mscroll").scrollTop = 0;
+  $("mc2n").textContent = nguon === "menu" ? "Quay lại thực đơn" : "Hủy";
+  $("mc2e").hidden = true;
+  $("mc2y").disabled = false;
+  moPopup($("mc2"));
 }
 
 async function lamLai() {
   await api("/api/reset", {});
   veKhongMo();
 }
-
-// ---------- Đăng nhập / đăng xuất (máy chủ kiểm tra admin / admin) ----------
-function veDangNhap() {
-  dungHoi();
-  veKhongMo();
-  document.body.classList.add("lock");
-  moPopup($("lg"));
-}
-const vaoApp = () => {
-  document.body.classList.remove("lock");
-  $("lgf").reset();
-  $("le").hidden = true;
-  $("lp").type = "password";
-  $("ltg").textContent = "Hiện";
-  dongPopup($("lg"));
-  batDauHoi();
-};
-const dangXuat = async () => {
-  dungHoi();
-  await api("/api/logout", {});
-  veKhongMo();
-  scrollTo(0, 0);
-  $("lgb").classList.remove("lac");
-  moPopup($("lg"));
-  $("lu").focus();
-  setTimeout(() => document.body.classList.add("lock"), 250);
-};
-
-$("lgf").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const r = await api("/api/login", {
-    username: $("lu").value.trim(),
-    password: $("lp").value,
-  });
-  if (r.ok) vaoApp();
-  else {
-    $("le").textContent = r.error || "Sai tên đăng nhập hoặc mật khẩu";
-    $("le").hidden = false;
-    $("lp").value = "";
-    $("lp").focus();
-    lac($("lgb"));
-  }
-});
-$("lgf").addEventListener("input", () => {
-  $("le").hidden = true;
-});
-$("ltg").addEventListener("click", () => {
-  const an = $("lp").type === "password";
-  $("lp").type = an ? "text" : "password";
-  $("ltg").textContent = an ? "Ẩn" : "Hiện";
-});
-$("out").addEventListener("click", () => {
-  if (C.open) moPopup($("mo"));
-  else dangXuat();
-});
-$("oyes").addEventListener("click", () => {
-  dongPopup($("mo"));
-  dangXuat();
-});
-$("ono").addEventListener("click", () => dongPopup($("mo")));
-$("mo").addEventListener("click", (e) => {
-  if (e.target === $("mo")) dongPopup($("mo"));
-});
 
 // ---------- Các nút trong ứng dụng ----------
 $("go").addEventListener("click", moCua);
@@ -447,7 +584,12 @@ $("md").addEventListener("click", (e) => {
   if (e.target === $("md")) dongPopup($("md"));
 });
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") ["md", "mm", "mo"].forEach((id) => dongPopup($(id)));
+  if (e.key !== "Escape") return;
+  // đóng cửa sổ nằm trên cùng trước (popup xác nhận nằm trên thực đơn)
+  const tren = ["mc2", "mc1", "md", "mm"].find(
+    (id) => !$(id).hidden && !$(id).classList.contains("dong"),
+  );
+  if (tren) dongPopup($(tren));
 });
 $("rand").addEventListener("click", datNgauNhien);
 
@@ -483,26 +625,52 @@ $("mb").addEventListener("click", (e) => {
 $("mb").addEventListener("change", (e) => {
   if (e.target.matches("input")) setM(e.target.dataset.k, e.target.value);
 });
-$("mclr").addEventListener("click", () => TEN.forEach((_, k) => setM(k, 0)));
+// Bỏ chọn hết / Thêm vào hàng đợi: hỏi lại bằng popup trước khi làm
+$("mclr").addEventListener("click", () => moPopup($("mc1")));
+$("mc1n").addEventListener("click", () => dongPopup($("mc1")));
+$("mc1y").addEventListener("click", () => {
+  TEN.forEach((_, k) => setM(k, 0));
+  dongPopup($("mc1"));
+});
 $("madd").addEventListener("click", async () => {
   const items = [...document.querySelectorAll("#mb input")]
     .map((x, k) => ({ ten: TEN[k], qty: +x.value }))
     .filter((x) => x.qty > 0);
-  const r = await api("/api/order", { to: $("who").value, items });
+  $("madd").disabled = true;
+  const r = await api("/api/preview", { to: $("who").value, items });
+  $("madd").disabled = false;
   if (!r.ok) {
     $("mtot").textContent = r.error || "Không đặt được món.";
     return;
   }
-  TEN.forEach((_, k) => setM(k, 0));
-  dongPopup($("mm"));
+  moNhap("menu", r, $("who").selectedOptions[0].textContent);
+});
+$("mc2n").addEventListener("click", () => dongPopup($("mc2")));
+$("mc2y").addEventListener("click", async () => {
+  if (!C.nhap) return;
+  $("mc2y").disabled = true;
+  const r = await api("/api/confirm", { token: C.nhap.token });
+  $("mc2y").disabled = false;
+  if (!r.ok) {
+    loi("mc2e", r.error || "Không thêm được món.");
+    return;
+  }
+  dongPopup($("mc2"));
+  if (C.nhap.nguon === "menu") {
+    TEN.forEach((_, k) => setM(k, 0));
+    dongPopup($("mm"));
+  }
+  C.nhap = null;
   batDauHoi();
 });
+["mc1", "mc2"].forEach((id) =>
+  $(id).addEventListener("click", (e) => {
+    if (e.target === $(id)) dongPopup($(id));
+  }),
+);
 
 // Nhật ký: mở rộng / thu nhỏ
-$("lb").addEventListener("click", () => {
-  C.all = !C.all;
-  nk();
-});
+$("lb").addEventListener("click", () => moRong(!C.all));
 
 // Đổi tên đầu bếp (sửa trực tiếp ở ô tên trên thẻ)
 $("chefs").addEventListener("change", async (e) => {
@@ -546,12 +714,23 @@ $("up").addEventListener("click", () =>
   scrollTo({ top: 0, behavior: "smooth" }),
 );
 
-// Khởi động: hỏi máy chủ xem đã đăng nhập chưa (phiên đăng nhập lưu bằng cookie)
-(async () => {
-  const me = await api("/api/me");
-  if (me.login) {
-    document.body.classList.remove("lock");
-    $("lg").hidden = true;
-    batDauHoi();
-  } else $("lu").focus();
-})();
+// Gợn sóng khi nhấn nút
+document.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest("button");
+  if (!b || b.disabled || giam()) return;
+  const r = b.getBoundingClientRect(),
+    k = Math.max(r.width, r.height);
+  const g = document.createElement("span");
+  g.className = "gon";
+  Object.assign(g.style, {
+    width: k + "px",
+    height: k + "px",
+    left: e.clientX - r.left - k / 2 + "px",
+    top: e.clientY - r.top - k / 2 + "px",
+  });
+  b.appendChild(g);
+  setTimeout(() => g.remove(), 600);
+});
+
+// Khởi động: bắt đầu hỏi máy chủ trạng thái
+batDauHoi();

@@ -9,25 +9,31 @@ Toàn bộ logic nấu ăn dùng đúng các thư viện của đề bài:
   - Thread.join      : chờ tất cả đầu bếp xong việc khi đóng cửa
 Giao diện web (index.html, style.css, script.js) gọi máy chủ này qua các API JSON.
 
-Chạy:  python app.py   rồi mở trình duyệt tại  http://127.0.0.1:5000
+Chạy:  py app.py  (trình duyệt tự mở trang ứng dụng)
+Bản Windows: nhấp đúp NhaHangThuyTa.exe (đóng gói bằng PyInstaller, xem README)
 """
 
-import hmac
 import itertools
+import logging
 import os
 import queue
 import random
+import secrets
+import socket
 import sys
 import threading
 import time
+import webbrowser
 from datetime import datetime
-from functools import wraps
 
-from flask import Flask, abort, jsonify, request, send_from_directory, session
+from flask import Flask, abort, jsonify, request, send_from_directory
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-LOG_FILE = os.path.join(BASE, "restaurant_log.txt")
-TAI_KHOAN = ("admin", "admin")  # (tên đăng nhập, mật khẩu)
+if getattr(sys, "frozen", False):  # đang chạy từ file .exe đóng gói bằng PyInstaller
+    THU_MUC_GIAO_DIEN = sys._MEIPASS  # index.html, style.css, script.js được đóng gói kèm
+    THU_MUC_GHI = os.path.dirname(sys.executable)  # nhật ký ghi cạnh file .exe
+else:
+    THU_MUC_GIAO_DIEN = THU_MUC_GHI = os.path.dirname(os.path.abspath(__file__))
+LOG_FILE = os.path.join(THU_MUC_GHI, "restaurant_log.txt")
 FILE_TINH = {"style.css", "script.js", "anh-bia.jpg"}
 TIEU_DE_LOG = "Mã | Tên món | Đầu bếp | Bắt đầu | Kết thúc | Thời gian nấu (giây)"
 TEN_MON = [
@@ -38,8 +44,9 @@ TEN_MON = [
     "Cơm rang dưa bò", "Bò lúc lắc", "Gỏi cuốn",
 ]
 
+MA_MON = {ten: f"M{i:02d}" for i, ten in enumerate(TEN_MON, 1)}  # mã cố định của từng món ăn
+
 app = Flask(__name__)
-app.secret_key = os.urandom(24)  # đổi mỗi lần khởi động máy chủ, nên phiên cũ hết hiệu lực
 app.json.ensure_ascii = False
 
 _phien_ban = itertools.count(1)  # số tăng dần: giúp trình duyệt biết khi nào dữ liệu thay đổi
@@ -69,6 +76,11 @@ def so_nguyen(v, thap, cao):
     return int(s) if s.isascii() and s.isdigit() and thap <= int(s) <= cao else None
 
 
+def thoi_gian_thuc(s):
+    """Thời gian nấu thực tế của món dự kiến s giây: lệch dưới 0,2 giây, luôn trong khoảng 1–5 giây."""
+    return min(4.95, max(1.02, s + random.uniform(-0.19, 0.19)))
+
+
 class NhaHang:
     """Một ca làm việc: các đầu bếp (luồng), hàng đợi, thống kê và nhật ký."""
 
@@ -84,7 +96,7 @@ class NhaHang:
         self.cuoi = {i: None for i in ds}            # món vừa hoàn thành gần nhất
         self.ket_thuc = {i: False for i in ds}       # đầu bếp đã kết thúc ca (khi đóng cửa)
         self.nhat_ky = []                            # nhật ký: mỗi món một bản ghi
-        self.ma_cuoi = 0                             # bộ đếm mã món
+        self.uid = 0                                 # số định danh từng phần món (nội bộ)
         self.so_thu_tu = 0                           # số thứ tự bắt đầu nấu
         self.dang_ban = 0                            # số đầu bếp đang cầm một món
         self.t0 = self.t1 = None                     # món đầu bắt đầu / món cuối kết thúc
@@ -92,7 +104,10 @@ class NhaHang:
         self.da_dong = False                         # tất cả đầu bếp đã join xong
         self.dung = False                            # bị hủy (Làm lại / Đăng xuất)
         self.da_bao = False                          # đã thông báo "tất cả món đã xong"
-        self.pb = next(_phien_ban)
+        self.nhap = None                             # danh sách món đang chờ xác nhận
+        self.t_mo = time.time()                      # lúc bắt đầu ca làm
+        self.t_dong = None                           # lúc ca làm kết thúc (sau join)
+        self.pb = self.rid = next(_phien_ban)        # rid: mã ca làm việc
         try:
             with open(LOG_FILE, "w", encoding="utf-8-sig") as f:
                 f.write(TIEU_DE_LOG + "\n")
@@ -106,15 +121,35 @@ class NhaHang:
             t.start()
 
     # ---------- đặt món ----------
-    def dat_mon(self, ten, den, so_phan=1):
-        """Đặt so_phan phần vào hàng đợi chung (den = 0) hoặc hàng riêng của đầu bếp `den`."""
+    def tao_nhap(self, ds_ten, den):
+        """Tạo danh sách món chờ xác nhận: mỗi phần có mã, tên và thời gian dự kiến.
+        Chưa đưa vào hàng đợi; người dùng xem lại trên bảng rồi mới xác nhận."""
+        mon = []
+        for ten in ds_ten:
+            s = random.randint(1, 5)  # thời gian dự kiến (giây)
+            mon.append({"ma": MA_MON[ten], "ten": ten, "s": s, "t": thoi_gian_thuc(s)})
         with self.khoa:
             if self.dong or self.dung:
+                return None
+            self.nhap = {"token": secrets.token_hex(8), "den": den, "mon": mon}
+            return self.nhap
+
+    def xac_nhan(self, token):
+        """Đưa đúng danh sách đã xem lại vào hàng đợi (den = 0: hàng chung), giữ nguyên thứ tự FIFO."""
+        with self.khoa:
+            n = self.nhap
+            if self.dong or self.dung or not n or n["token"] != token:
                 return False
-            hang = self.chung if den == 0 else self.rieng[den]
-            for _ in range(so_phan):
-                self.ma_cuoi += 1
-                hang.put({"ma": f"M{self.ma_cuoi:03d}", "ten": ten, "s": random.randint(1, 5)})
+            hang = self.chung if n["den"] == 0 else self.rieng[n["den"]]
+            for m in n["mon"]:
+                self.uid += 1
+                hang.put({"id": self.uid, **m})
+            noi_nhan = "hàng đợi chung" if n["den"] == 0 else f"hàng đợi riêng của đầu bếp {n['den']}"
+            # in danh sách trước khi đầu bếp kịp lấy món (đầu bếp cần khóa này để lấy món)
+            noi(f"Danh sách {len(n['mon'])} món vừa thêm vào {noi_nhan}:")
+            for m in n["mon"]:
+                noi(f"  {m['ma']} | {m['ten']} | {m['s']} giây")
+            self.nhap = None
             self.da_bao = False
             self.pb = next(_phien_ban)
         with self.chuong:
@@ -141,10 +176,11 @@ class NhaHang:
                         bd = time.time()
                         self.dang_ban += 1
                         self.so_thu_tu += 1
-                        ban_ghi = {"no": self.so_thu_tu, "ma": mon["ma"], "ten": mon["ten"],
+                        ban_ghi = {"no": self.so_thu_tu, "id": mon["id"], "ma": mon["ma"], "ten": mon["ten"],
                                    "cb": i, "s": mon["s"], "bd": bd, "kt": None, "d": None}
                         self.nhat_ky.append(ban_ghi)
-                        self.dang_nau[i] = {"ma": mon["ma"], "ten": mon["ten"], "s": mon["s"], "bd": bd}
+                        self.dang_nau[i] = {"id": mon["id"], "ma": mon["ma"], "ten": mon["ten"],
+                                            "s": mon["s"], "t": mon["t"], "bd": bd}
                         if self.t0 is None:
                             self.t0 = bd
                         self.pb = next(_phien_ban)
@@ -163,7 +199,7 @@ class NhaHang:
             mon, ban_ghi = lay
             noi(f"Đầu bếp {i} đang nấu món {mon['ten']} trong {mon['s']} giây...")
             t = time.perf_counter()
-            time.sleep(mon["s"])  # mô phỏng nấu: KHÔNG giữ khóa nào trong lúc ngủ
+            time.sleep(mon["t"])  # nấu theo thời gian thực tế; KHÔNG giữ khóa nào trong lúc ngủ
             d = time.perf_counter() - t
             kt = time.time()
             noi(f"Đầu bếp {i} đã hoàn thành món {mon['ten']}!")
@@ -220,6 +256,7 @@ class NhaHang:
             if self.dung:
                 return
             self.da_dong = True
+            self.t_dong = time.time()
             self.pb = next(_phien_ban)
         noi("Tất cả các món ăn đã được chế biến xong!")
         self.in_thong_ke()
@@ -249,7 +286,7 @@ class NhaHang:
             tong = sum(v["so"] for v in self.tk.values())
             cho = self._dang_cho()
             return {
-                "open": True, "ver": self.pb, "now": time.time(),
+                "open": True, "rid": self.rid, "ver": self.pb, "now": time.time(),
                 "closing": self.dong, "closed": self.da_dong,
                 "shared": [dict(m) for m in list(self.chung.queue)],
                 "chefs": [
@@ -260,7 +297,7 @@ class NhaHang:
                 ],
                 "log": [dict(b) for b in self.nhat_ky],
                 "so": tong, "busy": self.dang_ban, "pending": cho,
-                "t0": self.t0, "t1": self.t1,
+                "t_open": self.t_mo, "t_closed": self.t_dong,
                 "all_done": self.da_dong or (tong > 0 and self.dang_ban == 0 and cho == 0),
             }
 
@@ -279,15 +316,6 @@ def du_lieu():
     return d if isinstance(d, dict) else {}
 
 
-def can_dang_nhap(f):
-    @wraps(f)
-    def boc(*a, **k):
-        if not session.get("ok"):
-            return jsonify(error="Chưa đăng nhập."), 401
-        return f(*a, **k)
-    return boc
-
-
 @app.after_request
 def khong_nho_api(resp):
     if request.path.startswith("/api/"):
@@ -298,48 +326,18 @@ def khong_nho_api(resp):
 # ---------- trang tĩnh ----------
 @app.get("/")
 def trang_chu():
-    return send_from_directory(BASE, "index.html")
+    return send_from_directory(THU_MUC_GIAO_DIEN, "index.html")
 
 
 @app.get("/<name>")
 def tep_tinh(name):
     if name in FILE_TINH:
-        return send_from_directory(BASE, name)
+        return send_from_directory(THU_MUC_GIAO_DIEN, name)
     abort(404)
-
-
-# ---------- đăng nhập ----------
-@app.get("/api/me")
-def toi_la_ai():
-    return jsonify(login=bool(session.get("ok")))
-
-
-@app.post("/api/login")
-def dang_nhap():
-    d = du_lieu()
-    ten = str(d.get("username", "")).strip().encode("utf-8")
-    mat_khau = str(d.get("password", "")).encode("utf-8")
-    dung = hmac.compare_digest(ten, TAI_KHOAN[0].encode()) & hmac.compare_digest(mat_khau, TAI_KHOAN[1].encode())
-    if not dung:
-        return jsonify(error="Sai tên đăng nhập hoặc mật khẩu"), 401
-    session["ok"] = True
-    return jsonify(ok=True)
-
-
-@app.post("/api/logout")
-def dang_xuat():
-    global nha_hang
-    with khoa_nha_hang:
-        r, nha_hang = nha_hang, None
-    if r:
-        r.dung_lai()
-    session.clear()
-    return jsonify(ok=True)
 
 
 # ---------- nhà hàng ----------
 @app.get("/api/state")
-@can_dang_nhap
 def trang_thai():
     r = nha_hang
     if r is None:
@@ -350,7 +348,6 @@ def trang_thai():
 
 
 @app.post("/api/open")
-@can_dang_nhap
 def mo_cua():
     global nha_hang
     n = so_nguyen(du_lieu().get("n"), 1, 10)
@@ -363,54 +360,54 @@ def mo_cua():
     return jsonify(ok=True)
 
 
-@app.post("/api/order")
-@can_dang_nhap
-def dat_mon():
+@app.post("/api/preview")
+def xem_truoc():
+    """Tạo danh sách món để xem lại: từ thực đơn (items) hoặc ngẫu nhiên (count)."""
     r, d = nha_hang, du_lieu()
     if r is None:
         return jsonify(error="Nhà hàng chưa mở cửa."), 409
     den = so_nguyen(d.get("to", 0), 0, len(r.ten))
-    items = d.get("items")
-    if den is None or not isinstance(items, list) or not 0 < len(items) <= len(TEN_MON):
-        return jsonify(error="Đơn đặt món không hợp lệ."), 400
-    don = []
-    for it in items:
-        ten = it.get("ten") if isinstance(it, dict) else None
-        so = so_nguyen(it.get("qty"), 1, 20) if isinstance(it, dict) else None
-        if ten not in TEN_MON or so is None:
-            return jsonify(error="Món ăn hoặc số lượng (1–20) không hợp lệ."), 400
-        don.append((ten, so))
-    for ten, so in don:
-        if not r.dat_mon(ten, den, so):
-            return jsonify(error="Nhà hàng đã đóng cửa, không nhận thêm món."), 409
-    return jsonify(ok=True)
-
-
-@app.post("/api/random")
-@can_dang_nhap
-def dat_ngau_nhien():
-    r, d = nha_hang, du_lieu()
-    if r is None:
-        return jsonify(error="Nhà hàng chưa mở cửa."), 409
-    k = so_nguyen(d.get("count"), 1, 50)
-    den = so_nguyen(d.get("to", 0), 0, len(r.ten))
-    if k is None:
-        return jsonify(error="Số món ngẫu nhiên phải là số nguyên từ 1 đến 50."), 400
     if den is None:
         return jsonify(error="Nơi nhận món không hợp lệ."), 400
-    ds = []
-    while len(ds) < k:
-        xao = TEN_MON[:]
-        random.shuffle(xao)
-        ds += xao
-    for ten in ds[:k]:
-        if not r.dat_mon(ten, den):
-            return jsonify(error="Nhà hàng đã đóng cửa, không nhận thêm món."), 409
+    if "count" in d:
+        k = so_nguyen(d.get("count"), 1, 50)
+        if k is None:
+            return jsonify(error="Số món ngẫu nhiên phải là số nguyên từ 1 đến 50."), 400
+        ds = []
+        while len(ds) < k:
+            xao = TEN_MON[:]
+            random.shuffle(xao)
+            ds += xao
+        ds = ds[:k]
+    else:
+        items = d.get("items")
+        if not isinstance(items, list) or not 0 < len(items) <= len(TEN_MON):
+            return jsonify(error="Đơn đặt món không hợp lệ."), 400
+        ds = []
+        for it in items:
+            ten = it.get("ten") if isinstance(it, dict) else None
+            so = so_nguyen(it.get("qty"), 1, 20) if isinstance(it, dict) else None
+            if ten not in TEN_MON or so is None:
+                return jsonify(error="Món ăn hoặc số lượng (1–20) không hợp lệ."), 400
+            ds += [ten] * so
+    n = r.tao_nhap(ds, den)
+    if n is None:
+        return jsonify(error="Nhà hàng đã đóng cửa, không nhận thêm món."), 409
+    return jsonify(ok=True, token=n["token"],
+                   items=[{"ma": m["ma"], "ten": m["ten"], "s": m["s"]} for m in n["mon"]])
+
+
+@app.post("/api/confirm")
+def xac_nhan_mon():
+    r = nha_hang
+    if r is None:
+        return jsonify(error="Nhà hàng chưa mở cửa."), 409
+    if not r.xac_nhan(str(du_lieu().get("token", ""))):
+        return jsonify(error="Danh sách này không còn hiệu lực (nhà hàng đã đóng cửa hoặc đã có danh sách mới). Hãy đặt lại."), 409
     return jsonify(ok=True)
 
 
 @app.post("/api/rename")
-@can_dang_nhap
 def doi_ten():
     r, d = nha_hang, du_lieu()
     i = so_nguyen(d.get("id"), 1, 10)
@@ -421,7 +418,6 @@ def doi_ten():
 
 
 @app.post("/api/close")
-@can_dang_nhap
 def dong_cua():
     r = nha_hang
     if r is None:
@@ -431,7 +427,6 @@ def dong_cua():
 
 
 @app.post("/api/reset")
-@can_dang_nhap
 def lam_lai():
     global nha_hang
     with khoa_nha_hang:
@@ -442,7 +437,6 @@ def lam_lai():
 
 
 @app.get("/restaurant_log.txt")
-@can_dang_nhap
 def tai_nhat_ky():
     r = nha_hang
     if r is None:
@@ -453,11 +447,42 @@ def tai_nhat_ky():
     return resp
 
 
-if __name__ == "__main__":
+def chon_cong(uu_tien):
+    """Dùng cổng ưu tiên nếu còn trống; nếu đang bận thì để hệ điều hành chọn một cổng trống khác."""
+    for cong in (uu_tien, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", cong))
+                return s.getsockname()[1]
+            except OSError:
+                continue
+    raise OSError("Không tìm được cổng trống trên máy.")
+
+
+def chay():
     try:  # tránh lỗi hiển thị tiếng Việt trên cửa sổ dòng lệnh Windows
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-    cong = int(os.environ.get("PORT", 5000))
-    print(f"Quản lý nhà hàng: mở trình duyệt và vào http://127.0.0.1:{cong}  (bấm Ctrl+C để dừng)")
+    # cửa sổ dòng lệnh chỉ hiện thông báo của nhà hàng, ẩn dòng log của từng yêu cầu gửi tới Flask
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    import flask.cli
+    flask.cli.show_server_banner = lambda *a, **k: None
+    cong = chon_cong(int(os.environ.get("PORT", 5000)))
+    dia_chi = f"http://127.0.0.1:{cong}"
+    print(f"Quản lý nhà hàng Thuỷ Tạ đang chạy tại {dia_chi}", flush=True)
+    print("Trình duyệt sẽ tự mở trang này. Giữ cửa sổ này mở trong lúc dùng;", flush=True)
+    print("đóng cửa sổ (hoặc bấm Ctrl+C) để tắt ứng dụng.\n", flush=True)
+    if os.environ.get("NO_BROWSER") != "1":  # NO_BROWSER=1: không tự mở trình duyệt (dùng khi kiểm thử)
+        threading.Timer(1.2, webbrowser.open, args=(dia_chi,)).start()
     app.run(host="127.0.0.1", port=cong, threaded=True, debug=False)
+
+
+if __name__ == "__main__":
+    try:
+        chay()
+    except Exception as loi:  # hiện lỗi thay vì để cửa sổ của bản .exe tự tắt ngay
+        print(f"\nỨng dụng gặp lỗi và phải dừng: {loi}")
+        if getattr(sys, "frozen", False):
+            input("Nhấn Enter để đóng cửa sổ...")
+        raise

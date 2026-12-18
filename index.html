@@ -11,9 +11,15 @@
       name="claude:search"
       content="Trang mô phỏng nhà hàng Thuỷ Tạ (Hồ Gươm) nhiều đầu bếp. Người dùng mở cửa với số đầu bếp tự chọn, đặt món Việt kèm số lượng tối đa 20 phần cho từng đầu bếp hoặc hàng đợi chung, đặt ngẫu nhiên với số món tùy chỉnh. Đầu bếp chỉ nấu khi có món đặt, có thể đổi tên, bấm vào để xem thống kê riêng theo tab. Có nhật ký giờ nấu, mutex, nút về đầu trang, giao diện sáng và tối."
     />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Be+Vietnam+Pro:wght@400;500;600&family=Patrick+Hand&display=swap"
+    />
     <link rel="stylesheet" href="style.css" />
   </head>
-  <body class="lock">
+  <body>
     <main>
       <img
         class="cover"
@@ -147,12 +153,16 @@
         <p class="sum" id="sum"></p>
       </section>
 
-      <p class="note">© 2026 Nguyễn Văn Vịnh · GitHub</p>
+      <p class="note">
+        © 2026 Nhóm 5: Nguyễn Thanh Tùng, Nguyễn Văn Vịnh, Trần Đức Hùng
+      </p>
     </main>
     <button id="up" class="up" hidden aria-label="Về đầu trang">
       Quay lại đầu trang
     </button>
-    <button id="out" class="out" aria-label="Đăng xuất">Đăng xuất</button>
+    <div id="ca" class="ca" aria-hidden="true" hidden>
+      <span>Thời gian ca làm</span><b id="cat">00:00:00</b>
+    </div>
     <div class="modal" id="md" hidden>
       <div class="box" role="dialog" aria-modal="true" aria-labelledby="mt">
         <h2 id="mt">Làm lại từ đầu?</h2>
@@ -189,59 +199,49 @@
         <div class="mfoot">
           <span class="note" id="mtot">Chưa chọn món nào</span>
           <div class="act">
-            <button id="mclr" class="ghost">Bỏ chọn hết</button>
+            <button id="mclr" class="ghost" disabled>Bỏ chọn hết</button>
             <button id="madd" disabled>Thêm vào hàng đợi</button>
           </div>
         </div>
       </div>
     </div>
-    <div class="modal" id="mo" hidden>
-      <div class="box" role="dialog" aria-modal="true" aria-labelledby="mot">
-        <h2 id="mot">Đăng xuất?</h2>
-        <p>
-          Phiên nhà hàng đang chạy sẽ bị dừng, toàn bộ đơn, nhật ký và thống kê
-          sẽ bị xóa.
-        </p>
+    <div class="modal" id="mc1" hidden>
+      <div class="box" role="dialog" aria-modal="true" aria-labelledby="mc1h">
+        <h2 id="mc1h">Bỏ chọn hết?</h2>
+        <p>Toàn bộ số lượng đã chọn trong thực đơn sẽ trở về 0.</p>
         <div class="act">
-          <button id="ono" class="ghost">Hủy</button
-          ><button id="oyes">Đăng xuất</button>
+          <button id="mc1n" class="ghost">Hủy</button
+          ><button id="mc1y">Bỏ chọn hết</button>
         </div>
       </div>
     </div>
-    <div class="modal login" id="lg">
+    <div class="modal" id="mc2" hidden>
       <div
-        class="box lgbox"
-        id="lgb"
+        class="box menu"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="lgt"
+        aria-labelledby="mc2h"
       >
-        <div class="logo" aria-hidden="true">🍜</div>
-        <h2 id="lgt">Quản lý nhà hàng</h2>
-        <p class="sub">Vui lòng đăng nhập để tiếp tục</p>
-        <form id="lgf">
-          <div class="fld">
-            <label for="lu">Tên đăng nhập</label>
-            <input id="lu" name="username" autocomplete="username" required />
-          </div>
-          <div class="fld">
-            <label for="lp">Mật khẩu</label>
-            <div class="pw">
-              <input
-                id="lp"
-                name="password"
-                type="password"
-                autocomplete="current-password"
-                required
-              />
-              <button type="button" id="ltg" class="ghost">Hiện</button>
-            </div>
-          </div>
-          <p class="err" id="le" role="alert" hidden>
-            Sai tên đăng nhập hoặc mật khẩu
-          </p>
-          <button type="submit">Đăng nhập</button>
-        </form>
+        <h2 id="mc2h">Xem lại món sẽ thêm</h2>
+        <p id="mc2t"></p>
+        <div class="mscroll">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Mã</th>
+                <th>Món</th>
+                <th>Thời gian dự kiến</th>
+              </tr>
+            </thead>
+            <tbody id="mc2b"></tbody>
+          </table>
+        </div>
+        <p class="err" id="mc2e" hidden></p>
+        <div class="act">
+          <button id="mc2n" class="ghost">Quay lại thực đơn</button
+          ><button id="mc2y">Xác nhận thêm</button>
+        </div>
       </div>
     </div>
     <script src="script.js"></script>
